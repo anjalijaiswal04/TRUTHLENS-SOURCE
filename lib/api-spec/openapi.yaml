@@ -1,0 +1,416 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: TruthLens AI - PDF fact-checking API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: factcheck
+    description: Fact-checking operations
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /factcheck/upload:
+    post:
+      operationId: uploadPdf
+      tags: [factcheck]
+      summary: Upload PDF and extract text
+      description: Upload a PDF file, extract text and return it along with a session ID
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/PdfUploadInput"
+      responses:
+        "200":
+          description: PDF uploaded and text extracted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PdfUploadResult"
+        "400":
+          description: Invalid file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /factcheck/extract:
+    post:
+      operationId: extractClaims
+      tags: [factcheck]
+      summary: Extract factual claims from text
+      description: Use AI to extract factual claims from the provided text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtractClaimsInput"
+      responses:
+        "200":
+          description: Claims extracted successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractClaimsResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /factcheck/verify:
+    post:
+      operationId: verifyClaims
+      tags: [factcheck]
+      summary: Verify extracted claims using web search
+      description: Verify each claim against live web data using Tavily search and Gemini AI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyClaimsInput"
+      responses:
+        "200":
+          description: Claims verified successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyClaimsResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /factcheck/report:
+    post:
+      operationId: generateReport
+      tags: [factcheck]
+      summary: Generate a downloadable PDF report
+      description: Generate a PDF report of the fact-checking results
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateReportInput"
+      responses:
+        "200":
+          description: PDF report binary
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /factcheck/sessions:
+    get:
+      operationId: listSessions
+      tags: [factcheck]
+      summary: List recent fact-check sessions
+      description: Returns list of recent fact-checking sessions
+      responses:
+        "200":
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Session"
+
+  /factcheck/sessions/{sessionId}:
+    get:
+      operationId: getSession
+      tags: [factcheck]
+      summary: Get session details and results
+      description: Returns full fact-checking results for a specific session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionDetail"
+        "404":
+          description: Session not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    PdfUploadInput:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+      required:
+        - file
+
+    PdfUploadResult:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        filename:
+          type: string
+        pageCount:
+          type: integer
+        text:
+          type: string
+        wordCount:
+          type: integer
+      required:
+        - sessionId
+        - filename
+        - pageCount
+        - text
+        - wordCount
+
+    ExtractClaimsInput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        text:
+          type: string
+      required:
+        - sessionId
+        - text
+
+    Claim:
+      type: object
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        type:
+          type: string
+          enum: [statistic, date, financial, percentage, technical, general]
+      required:
+        - id
+        - text
+        - type
+
+    ExtractClaimsResult:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/Claim"
+        totalClaims:
+          type: integer
+      required:
+        - sessionId
+        - claims
+        - totalClaims
+
+    VerifyClaimsInput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/Claim"
+      required:
+        - sessionId
+        - claims
+
+    VerifiedClaim:
+      type: object
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+          enum: [VERIFIED, INACCURATE, FALSE]
+        confidence:
+          type: number
+        explanation:
+          type: string
+        correctedFact:
+          type: ["string", "null"]
+        sourceUrl:
+          type: ["string", "null"]
+        sourceTitle:
+          type: ["string", "null"]
+      required:
+        - id
+        - text
+        - type
+        - status
+        - confidence
+        - explanation
+        - correctedFact
+        - sourceUrl
+        - sourceTitle
+
+    VerifyClaimsResult:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerifiedClaim"
+        summary:
+          $ref: "#/components/schemas/VerificationSummary"
+      required:
+        - sessionId
+        - results
+        - summary
+
+    VerificationSummary:
+      type: object
+      properties:
+        total:
+          type: integer
+        verified:
+          type: integer
+        inaccurate:
+          type: integer
+        false:
+          type: integer
+        averageConfidence:
+          type: number
+      required:
+        - total
+        - verified
+        - inaccurate
+        - false
+        - averageConfidence
+
+    GenerateReportInput:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        filename:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerifiedClaim"
+        summary:
+          $ref: "#/components/schemas/VerificationSummary"
+      required:
+        - sessionId
+        - filename
+        - results
+        - summary
+
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+        filename:
+          type: string
+        createdAt:
+          type: string
+        totalClaims:
+          type: integer
+        verified:
+          type: integer
+        inaccurate:
+          type: integer
+        false:
+          type: integer
+      required:
+        - id
+        - filename
+        - createdAt
+        - totalClaims
+        - verified
+        - inaccurate
+        - false
+
+    SessionDetail:
+      type: object
+      properties:
+        id:
+          type: string
+        filename:
+          type: string
+        text:
+          type: string
+        createdAt:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerifiedClaim"
+        summary:
+          $ref: "#/components/schemas/VerificationSummary"
+      required:
+        - id
+        - filename
+        - text
+        - createdAt
+        - results
+        - summary
